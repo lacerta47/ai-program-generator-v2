@@ -88,6 +88,18 @@ describe('getTypeGuide', () => {
     expect(breakout).not.toMatch(/Array\.from\(\{ length: 18 \}/);
   });
 
+  it('수족관 이름표는 격리 미리보기에서 폼 제출 없이 적용한다', () => {
+    const guide = getTypeGuide('aquarium');
+    expect(guide).toContain('이름 붙이기를 골랐을 때만');
+    expect(guide).toContain('`<form>`이나 `submit` 이벤트를 사용하지 마세요');
+    expect(guide).toContain('`type="button"`');
+    expect(guide).toContain('`click` 또는 입력칸 Enter에서 같은 함수를 호출');
+    expect(guide).toContain('`event.isComposing`이 참이면 글자 조합 중이므로 적용을 건너뛰세요');
+    expect(guide).toContain('아무 이름도 바꾸지 마세요');
+    expect(guide).toContain('빈칸이면 그 친구의 이름표를 지우세요');
+    expect(guide).toContain('빈칸을 오류로 막거나 버튼을 비활성화하지 마세요');
+  });
+
   it('소리를 요구한 유형에는 공통 오디오 규칙을 조건부로 붙인다', () => {
     expect(getTypeGuide('quiz', '정답이면 Web Audio로 효과음을 넣어.')).toMatch(/ensureAudio/);
     expect(getTypeGuide('card', '버튼을 누르면 짧은 멜로디가 나게 해.')).toMatch(/ensureAudio/);

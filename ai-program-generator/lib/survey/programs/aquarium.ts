@@ -144,7 +144,7 @@ export const aquarium: ProgramType = {
         { id: 'spawn', label: '한 마리 늘기', icon: '➕', promptFragment: '화면을 클릭하면 그 자리에서 새 생물 하나가 생겨나게 해.' },
         { id: 'flash', label: '반짝 빛나기', icon: '✨', promptFragment: '화면을 클릭하면 그 자리에서 반짝이는 빛 효과가 나게 해.' },
         { id: 'ripple', label: '물결 퍼지기', icon: '🌊', promptFragment: '화면을 클릭하면 그 자리에서 물결이 퍼지는 효과가 나게 해.' },
-        { id: 'nametag', label: '이름 붙이기', icon: '🏷️', promptFragment: '떠다니는 친구를 누르면 화면 안에서 이름을 입력하고, 이름표가 그 친구를 따라다니게 해.' },
+        { id: 'nametag', label: '이름 붙이기', icon: '🏷️', promptFragment: '떠다니는 친구를 눌러 그 친구의 별명을 입력하고, 이름표 적용 버튼을 누르면 이름표가 그 친구를 따라다니게 해. 버튼 클릭이나 입력칸 Enter에 바로 반응하게 해. 빈칸으로 적용하면 이름표를 지우고, 폼 제출은 쓰지 마.' },
       ],
     },
 
