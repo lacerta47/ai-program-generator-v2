@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { randomPlan } from '@/lib/examples/randomPlan';
-import { assemblePrompt } from './assemble';
+import { assemblePrompt, visibleSteps } from './assemble';
 import { PROGRAM_TYPES } from './programs';
 
 describe('설문 생성 프롬프트 규칙', () => {
@@ -65,6 +65,20 @@ describe('설문 생성 프롬프트 규칙', () => {
 
     expect(instrument.options.some((option) => option.id === 'animal')).toBe(false);
     expect(instrument.options.some((option) => option.label.includes('동물 소리'))).toBe(false);
+  });
+
+  it('운영 설문과 프롬프트에서 이름 입력 및 사진 첨부 옵션을 제외한다', () => {
+    const card = PROGRAM_TYPES.find((type) => type.id === 'card')!;
+    const game = PROGRAM_TYPES.find((type) => type.id === 'game')!;
+    const dressup = PROGRAM_TYPES.find((type) => type.id === 'dressup')!;
+
+    for (const type of [card, game, dressup]) {
+      const steps = visibleSteps(type, { base: 'photo', nameField: 'yes', scorename: 'yes' });
+      expect(steps.flatMap((step) => step.options).some((option) => option.needsName || option.needsPhoto)).toBe(false);
+    }
+    expect(visibleSteps(card, { nameField: 'yes' }).map((step) => step.id)).not.toContain('font');
+    expect(assemblePrompt(game, { scorename: 'yes' })).not.toContain('게임 시작 전 이름을 입력');
+    expect(assemblePrompt(dressup, { base: 'photo' })).not.toContain('첨부한 사진을 화면 가운데');
   });
 
   it('꾸미기는 SVG 레이어 계약과 소품 2개 상한을 사용한다', () => {

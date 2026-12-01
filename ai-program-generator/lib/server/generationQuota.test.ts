@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   verify: vi.fn(), limit: vi.fn(), reserve: vi.fn(), refund: vi.fn(),
   studentReserve: vi.fn(), studentRefund: vi.fn(), stream: vi.fn(), exemplar: vi.fn(),
   transaction: vi.fn(), get: vi.fn(), set: vi.fn(), provider: vi.fn(), release: vi.fn(),
-  admission: vi.fn(), start: vi.fn(),
+  admission: vi.fn(), start: vi.fn(), photoEnabled: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/server/verifyActiveToken', () => ({ verifyActiveToken: mocks.verify }));
@@ -17,6 +17,7 @@ vi.mock('@/lib/admin/exemplars', () => ({ getExemplar: mocks.exemplar, isProgram
 vi.mock('@/lib/ai/typeGuides', () => ({ getTypeGuide: () => '' }));
 vi.mock('@/lib/server/genRate', () => ({ allowGenerate: mocks.start, allowGenerateAdmission: mocks.admission }));
 vi.mock('@/lib/server/photoConsent', () => ({ hasPhotoConsent: async () => true }));
+vi.mock('@/lib/ai/generationPrivacy', () => ({ get GENERATION_PHOTO_INPUT_ENABLED() { return mocks.photoEnabled(); } }));
 vi.mock('@/lib/server/gateStats', () => ({ recordGateFail: vi.fn() }));
 vi.mock('@/lib/firebase/admin', () => ({ adminDb: {
   doc: (path: string) => ({ path, get: () => mocks.get(path) }),
@@ -241,7 +242,8 @@ test('완료 결과 뒤 공급사 정리 오류가 나도 성공을 실패로 �
   expect(mocks.release).toHaveBeenCalledOnce();
 });
 
-test('사진 생성 실패 시 학생·학급 한도를 사진 비용 2회분으로 한 번 환불한다', async () => {
+test('사진 기능을 다시 켠 경우에도 실패 시 사진 비용 2회분을 한 번 환불한다', async () => {
+  mocks.photoEnabled.mockReturnValue(true);
   mocks.verify.mockResolvedValue({ uid: 'student', student: true });
   mocks.stream.mockImplementation(async function* () { throw new Error('fixture photo failure'); });
   const response = await POST(new NextRequest('http://localhost/api/generate', {
@@ -253,6 +255,19 @@ test('사진 생성 실패 시 학생·학급 한도를 사진 비용 2회분으
   expect(mocks.studentRefund).toHaveBeenCalledExactlyOnceWith('student', 2, mocks.studentReserve.mock.calls[0][2]);
   expect(mocks.start).toHaveBeenCalledExactlyOnceWith('student');
   expect(mocks.release).toHaveBeenCalledOnce();
+});
+
+test.each(['generate', 'modify'] as const)('%s 사진 요청은 권한이 있는 학생도 AI 전달과 한도 예약 전에 거절한다', async (mode) => {
+  mocks.verify.mockResolvedValue({ uid: 'student', student: true });
+  const response = await POST(new NextRequest('http://localhost/api/generate', {
+    method: 'POST', headers: { authorization: 'Bearer mock-token' },
+    body: JSON.stringify({ prompt: 'test', mode, photo: 'data:image/png;base64,AA==' }),
+  }));
+  expect(response.status).toBe(403);
+  expect(mocks.admission).not.toHaveBeenCalled();
+  expect(mocks.provider).not.toHaveBeenCalled();
+  expect(mocks.studentReserve).not.toHaveBeenCalled();
+  expect(mocks.stream).not.toHaveBeenCalled();
 });
 
 test('한도 예약 중 요청을 취소하면 공급사 호출 없이 한 번 환불하고 슬롯을 해제한다', async () => {

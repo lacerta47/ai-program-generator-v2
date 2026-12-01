@@ -4,6 +4,7 @@ import { adminDb } from '@/lib/firebase/admin';
 import { assertClean, isReservedNickname } from '@/lib/moderation';
 import type { NewPost, PostEdit } from '@/lib/firebase/types';
 import { hasPhotoConsent } from '@/lib/server/photoConsent';
+import { GENERATION_PHOTO_INPUT_ENABLED } from '@/lib/ai/generationPrivacy';
 
 export class PostWriteError extends Error {
   constructor(message: string, public status = 400) {
@@ -119,6 +120,7 @@ export async function prepareNewPost(input: unknown, user: DecodedIdToken): Prom
     throw new PostWriteError('이메일 인증 후 올릴 수 있어요.', 403);
   }
   if (data.ownerUid !== user.uid) throw new PostWriteError('내 작품만 올릴 수 있어요.', 403);
+  if (!GENERATION_PHOTO_INPUT_ENABLED && data.photo !== undefined) throw new PostWriteError('지금은 사진을 첨부할 수 없어요.', 403);
   const categoryId = documentId(data.categoryId, '게시판');
   const category = await adminDb.doc(`categories/${categoryId}`).get();
   if (!category.exists) throw new PostWriteError('게시판을 찾을 수 없어요.', 404);

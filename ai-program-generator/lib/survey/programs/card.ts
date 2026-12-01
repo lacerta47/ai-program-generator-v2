@@ -1,3 +1,4 @@
+import { GENERATION_NAME_INPUT_ENABLED } from '@/lib/ai/generationPrivacy';
 import type { ProgramType, SurveyAnswers } from '../types';
 
 function hasFavorite(answers: SurveyAnswers): boolean {
@@ -446,6 +447,7 @@ export const card: ProgramType = {
     // Step 12 — 이름 칸
     {
       id: 'nameField',
+      showIf: () => GENERATION_NAME_INPUT_ENABLED,
       role: 'control',
       question: '카드에 이름을 적는 칸을 넣을까?',
       options: [
@@ -470,7 +472,7 @@ export const card: ProgramType = {
       id: 'font',
       role: 'appearance',
       question: '글씨체는 어떤 게 좋아?',
-      showIf: (a) => a.nameField === 'yes',
+      showIf: (a) => GENERATION_NAME_INPUT_ENABLED && a.nameField === 'yes',
       options: [
         {
           id: 'round',

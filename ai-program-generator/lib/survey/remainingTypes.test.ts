@@ -42,10 +42,10 @@ describe('나머지 골라서 만들기 유형의 선택 연결', () => {
     }
   });
 
-  it('이름 칸을 생략해도 사진 선택은 유지하고 사진만 움직이지 않는다', () => {
+  it('이전에 고른 사진·이름 입력 답을 운영 프롬프트에서 제외한다', () => {
     const answers = { deco: ['photo'], decomotion: 'spin', nameField: 'no' };
     const prompt = assemblePrompt(card, answers);
-    expect(prompt).toContain('카드에 내가 올린 사진');
+    expect(prompt).not.toContain('카드에 내가 올린 사진');
     expect(prompt).not.toContain('사진 첨부·사진 영역을 넣지 마');
     expect(steps(card, answers)).not.toContain('decomotion');
     expect(steps(card, { ...answers, deco: ['heart', 'photo'] })).toContain('decomotion');
