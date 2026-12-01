@@ -108,14 +108,11 @@ test.each([false, true])('학생 30명 동시 입장(교사 분리=%s): 실행 �
   try {
     const admitted = responses.filter(r => r.status === 200).length;
     expect(admitted).toBeGreaterThan(0);
-    expect(admitted).toBeLessThanOrEqual(14);
+    expect(admitted).toBeLessThanOrEqual(10);
     expect(responses.filter(r => r.status === 503)).toHaveLength(30 - admitted);
-    expect(calls.bizrouter).toBeLessThanOrEqual(10);
-    expect(calls.gemini).toBeLessThanOrEqual(4);
-    expect(calls.bizrouter + calls.gemini).toBe(admitted);
+    expect(calls).toEqual({ bizrouter: admitted, gemini: 0 });
     if (separateTeachers) {
-      expect(admitted).toBe(14);
-      expect(calls).toEqual({ bizrouter: 10, gemini: 4 });
+      expect(admitted).toBe(10);
     }
     const pools = await Promise.all(teachers.map(uid => adminDb.doc(`teachers/${uid}`).get()));
     expect(pools.reduce((sum, snap) => sum + (snap.data()?.usedTotal ?? 0), 0)).toBe(admitted);
@@ -133,7 +130,7 @@ test.each([false, true])('학생 30명 동시 입장(교사 분리=%s): 실행 �
       expect(await retry.text()).toContain('"type":"done"');
     }
   }
-  expect(calls.bizrouter + calls.gemini).toBe(30);
+  expect(calls).toEqual({ bizrouter: 30, gemini: 0 });
   const pools = await Promise.all(teachers.map(uid => adminDb.doc(`teachers/${uid}`).get()));
   expect(pools.reduce((sum, snap) => sum + (snap.data()?.usedTotal ?? 0), 0)).toBe(30);
   for (let i = 0; i < students.length; i++) {
@@ -156,7 +153,7 @@ test('교사 공유 한도 3회에 학생 8명이 동시에 요청해도 3회만
   expect(responses.filter(r => r.status === 200)).toHaveLength(3);
   expect(responses.filter(r => r.status === 429)).toHaveLength(5);
   await Promise.all(responses.map(r => r.text()));
-  expect(calls.bizrouter + calls.gemini).toBe(3);
+  expect(calls).toEqual({ bizrouter: 3, gemini: 0 });
   expect((await adminDb.doc(`teachers/${teacher}`).get()).data()?.usedTotal).toBe(3);
 }, 60_000);
 
@@ -184,7 +181,7 @@ test('학생이 부분 출력 중 취소하면 정확히 환불하고 슬롯을 
   await vi.waitFor(async () => expect((await adminDb.doc(`teachers/${teacher}`).get()).data()?.usedTotal).toBe(0));
   expect(await used(students[0], 0)).toBe(0);
   expect((await adminDb.doc(`genRate/${students[0]}`).get()).data()?.count).toBe(1);
-  expect(calls.bizrouter + calls.gemini).toBe(1);
+  expect(calls).toEqual({ bizrouter: 1, gemini: 0 });
 }, 30_000);
 
 test('같은 학생이 동시에 5번 요청해도 남은 총 한도 1회를 초과하지 않는다', async () => {
@@ -204,5 +201,5 @@ test('같은 학생이 동시에 5번 요청해도 남은 총 한도 1회를 초
   expect(await used(students[0], 0)).toBe(1);
   expect((await adminDb.doc(`teachers/${teacher}`).get()).data()?.usedTotal).toBe(1);
   expect((await adminDb.doc(`genRate/${students[0]}`).get()).data()?.count).toBe(1);
-  expect(calls.bizrouter + calls.gemini).toBe(1);
+  expect(calls).toEqual({ bizrouter: 1, gemini: 0 });
 }, 60_000);

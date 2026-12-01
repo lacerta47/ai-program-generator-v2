@@ -1,3 +1,4 @@
+import { GENERATION_NAME_INPUT_ENABLED } from '@/lib/ai/generationPrivacy';
 import type { ProgramType } from '../types';
 
 const LEGACY_ACTION_GENRES = new Set(['dodge', 'collect', 'mole', 'run']);
@@ -774,6 +775,7 @@ export const game: ProgramType = {
     // STEP 14 — 이름 등록
     {
       id: 'scorename',
+      showIf: () => GENERATION_NAME_INPUT_ENABLED,
       role: 'output',
       question: '점수판에 내 이름을 넣을까?',
       options: [

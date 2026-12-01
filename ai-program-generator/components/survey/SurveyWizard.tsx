@@ -15,6 +15,7 @@ import { buildModifyPrompt } from '@/components/creator/prompts';
 import WorkHistoryControls from '@/components/creator/WorkHistoryControls';
 import { useWorkSessionKey } from '@/components/creator/useWorkSessionKey';
 import PhotoUpload from '@/components/creator/PhotoUpload';
+import { GENERATION_PHOTO_INPUT_ENABLED } from '@/lib/ai/generationPrivacy';
 import { TextInput } from '@/components/ui/Field';
 import { assertClean, isReservedNickname } from '@/lib/moderation';
 import { playSelect, playSuccess } from '@/lib/client/sound';
@@ -623,7 +624,7 @@ function SurveySession() {
                 <p className="text-[13px] text-muted">안 적으면 만든 다음에 직접 적을 수 있어요</p>
               </div>
             )}
-            {(isStudent || isTeacher) && (
+            {GENERATION_PHOTO_INPUT_ENABLED && (isStudent || isTeacher) && (
               <div className="mt-5 flex flex-col items-center gap-2">
                 {wantsPhoto && !photo && (
                   <p className="text-[15px] font-medium text-brand">

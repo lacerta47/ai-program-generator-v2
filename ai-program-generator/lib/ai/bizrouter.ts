@@ -74,11 +74,14 @@ function finish(raw: string): { code: GeneratedCode; meta: NonNullable<Extract<G
 }
 
 export class BizRouterProvider implements AIProvider {
-  constructor(private readonly keyEnv: 'BIZROUTER_API_KEY' | 'BIZROUTER_API_KEY_2' = 'BIZROUTER_API_KEY') {}
+  constructor(
+    private readonly keyEnv: 'BIZROUTER_API_KEY' | 'BIZROUTER_API_KEY_2' = 'BIZROUTER_API_KEY',
+    private readonly modelOverride?: string,
+  ) {}
 
   async *generateStream(input: GenerateInput, signal?: AbortSignal): AsyncGenerator<GenerationChunk> {
     const key = process.env[this.keyEnv];
-    const model = (input.quality === 'high' && process.env.BIZROUTER_HIGH_MODEL) || process.env.BIZROUTER_MODEL;
+    const model = this.modelOverride || (input.quality === 'high' && process.env.BIZROUTER_HIGH_MODEL) || process.env.BIZROUTER_MODEL;
     if (!key || !model) throw new Error('BizRouter 키 또는 모델 설정이 없습니다.');
     const content = input.photo
       ? [{ type: 'text', text: input.prompt }, { type: 'image_url', image_url: { url: `data:${input.photo.mimeType};base64,${input.photo.data}` } }]
@@ -88,11 +91,18 @@ export class BizRouterProvider implements AIProvider {
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model, messages: [{ role: 'system', content: input.system }, { role: 'user', content }],
+        // BizRouter uses the request's list in place of the organization's fallback list.
+        ...(this.modelOverride ? { models: [model] } : {}),
         stream: true, stream_options: { include_usage: true }, max_tokens: input.fast ? 8192 : 32768,
         response_format: { type: 'json_schema', json_schema: { name: 'lun_program', strict: true, schema } },
       }),
     });
     if (!response.ok) throw new Error(`BizRouter HTTP ${response.status}`);
+    const routedModel = response.headers.get('x-bizrouter-routed-model');
+    if (this.modelOverride && routedModel && routedModel !== model) {
+      await response.body?.cancel().catch(() => {});
+      throw new Error('BizRouter의 실제 생성 모델이 지정 모델로 확인되지 않았습니다.');
+    }
     if (!response.body) throw new Error('BizRouter 응답 스트림이 없습니다.');
     let raw = '';
     let lastParsed = 0;

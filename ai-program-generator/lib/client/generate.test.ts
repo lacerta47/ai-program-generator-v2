@@ -16,7 +16,7 @@ beforeEach(() => {
 });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
-test.each(['generate', 'modify'] as const)('%s 혼잡 뒤 동일한 입력·사진·유형으로 재시도하고 정상 스트림을 받는다', async (mode) => {
+test.each(['generate', 'modify'] as const)('%s 혼잡 뒤 동일한 텍스트·유형으로 재시도하고 정상 스트림을 받는다', async (mode) => {
   fetchMock.mockResolvedValueOnce(busy()).mockResolvedValueOnce(success());
   const onWaiting = vi.fn();
   const promise = requestGenerateStream('내 계획', mode, 'survey', { photo: 'fixture-photo', programType: 'quiz', onWaiting });
@@ -27,7 +27,7 @@ test.each(['generate', 'modify'] as const)('%s 혼잡 뒤 동일한 입력·사�
   expect(await promise).toEqual(code);
   expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(fetchMock.mock.calls[1][1].body).toBe(fetchMock.mock.calls[0][1].body);
-  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ prompt: '내 계획', mode, variant: 'survey', photo: 'fixture-photo', programType: 'quiz' });
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ prompt: '내 계획', mode, variant: 'survey', programType: 'quiz' });
   expect(onWaiting).toHaveBeenLastCalledWith(false);
   expect(vi.getTimerCount()).toBe(0);
 });

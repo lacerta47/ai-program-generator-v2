@@ -16,7 +16,7 @@ import { reserveMemberQuota, refundMemberQuota } from '@/lib/server/memberQuota'
 import { reserveStudentQuota, refundStudentQuota } from '@/lib/server/studentQuota';
 import { allowGenerate, allowGenerateAdmission } from '@/lib/server/genRate';
 import { UserFacingError, GateError, GenerationBusyError } from '@/lib/ai/errors';
-import { getGenerationQuality } from '@/lib/ai/modelPolicy';
+import { GENERATION_PHOTO_INPUT_ENABLED } from '@/lib/ai/generationPrivacy';
 import { recordGateFail } from '@/lib/server/gateStats';
 
 // AI 호출은 반드시 서버에서만 실행한다(키 노출 방지).
@@ -67,8 +67,8 @@ export async function POST(req: NextRequest) {
   let isStudent = false;
   let emailVerified = false;
   try {
-    // checkRevoked=true — 비활성/권한해제된(예: 삭제된 학생) 계정이 공유 Gemini 풀을 계속
-    // 소모하지 못하게 즉시 무효화. Gemini 호출 대비 getUser 지연은 무시 가능.
+    // checkRevoked=true — 비활성/권한해제된(예: 삭제된 학생) 계정이 생성 자원을 계속
+    // 소모하지 못하게 즉시 무효화한다.
     const decoded = await verifyActiveToken(idToken);
     uid = decoded.uid;
     isAdmin = decoded.admin === true;
@@ -107,7 +107,7 @@ export async function POST(req: NextRequest) {
     programType?: unknown;
   };
   const promptVariant: SystemPromptVariant = variant === 'survey' ? 'survey' : 'default';
-  // 선택지 만들기의 유형 id — 참고 예시·유형 가이드·모델 정책에 쓴다. 모르는 값이면 무시한다.
+  // 선택지 만들기의 유형 id — 참고 예시·유형 가이드에 쓴다. 모르는 값이면 무시한다.
   const exemplarType = promptVariant === 'survey' && isProgramTypeId(programType) ? programType : undefined;
 
   if (typeof prompt !== 'string' || !prompt.trim()) {
@@ -121,6 +121,10 @@ export async function POST(req: NextRequest) {
       { error: "mode는 'generate' 또는 'modify' 여야 합니다." },
       { status: 400 },
     );
+  }
+
+  if (!GENERATION_PHOTO_INPUT_ENABLED && photo != null) {
+    return NextResponse.json({ error: '지금은 사진을 첨부할 수 없어요.' }, { status: 403 });
   }
 
   // 사진(선택) — data-URI 검증·분해. 잘못/과대 사진은 한도 차감 전에 거절(횟수 소모 방지).
@@ -277,7 +281,7 @@ export async function POST(req: NextRequest) {
     const encoder = new TextEncoder();
     // [의도된 trade-off — 리뷰 오해 방지] 실패뿐 아니라 '취소(abort)'에도 환불한다: 네트워크 끊김 등으로
     // 결과를 못 받은 정당 사용자가 한도를 까이지 않게 하려는 것. 부분 스트리밍분만 받고 고의로 abort하는
-    // 어뷰징이 이론상 가능하나, 이 쿼터의 목적은 매출 보호가 아니라 Gemini 키 남용(DoS) 방지(무료 티어)라
+    // 어뷰징이 이론상 가능하나, 시작 횟수 제한으로 생성 API 남용을 제한하므로
     // 수용한 것. 완료(done)를 전송한 뒤에는 성공으로 확정하며 이후 취소로 환불하지 않는다.
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
@@ -288,7 +292,6 @@ export async function POST(req: NextRequest) {
             prompt: finalPrompt,
             system,
             mode,
-            quality: getGenerationQuality(exemplarType, 'paid'),
             photo: parsedPhoto,
             tier: 'paid',
           }, generation.signal)) {
@@ -312,7 +315,7 @@ export async function POST(req: NextRequest) {
             console.error('[/api/generate] 스트리밍 실패:', e);
             try {
               // 내부 정보 누출 방지: 안전하다고 표시된(UserFacingError) 메시지만 그대로 전달하고,
-              // raw Gemini/SDK 에러 등은 일반 메시지로 치환한다(서버 로그엔 위에서 e 원본 기록). (B4)
+              // 공급사 에러 등은 일반 메시지로 치환한다(서버 로그엔 위에서 e 원본 기록). (B4)
               const failure = generation.signal.aborted && generation.signal.reason instanceof UserFacingError ? generation.signal.reason : e;
               const msg = failure instanceof UserFacingError ? failure.message : '앗, 만들다가 문제가 생겼어요. 잠깐 뒤 다시 해볼까요?';
               send({ type: 'error', error: msg });

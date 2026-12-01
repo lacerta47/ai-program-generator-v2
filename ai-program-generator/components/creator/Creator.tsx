@@ -27,6 +27,7 @@ import { useCreatorSource } from './useCreatorSource';
 import { Tip } from './Tip';
 import ResultPanel from './ResultPanel';
 import PhotoUpload from './PhotoUpload';
+import { GENERATION_PHOTO_INPUT_ENABLED } from '@/lib/ai/generationPrivacy';
 import { useWorkSessionKey } from './useWorkSessionKey';
 import { addWorkRevision, selectWorkVersion, startWork, type WorkHistory, type WorkSnapshot } from '@/lib/creator/workHistory';
 
@@ -213,7 +214,9 @@ function CreatorSession({ restoreDraft }: { restoreDraft: boolean }) {
         photo: photo ?? undefined,
       });
       if (abortRef.current !== ctrl || ctrl.signal.aborted) return;
-      setHistory(startWork({ code: result, plan, genPrompt: promptText, photo, meta: nextMeta }));
+      const attachedPhoto = GENERATION_PHOTO_INPUT_ENABLED ? photo : null;
+      setPhoto(attachedPhoto);
+      setHistory(startWork({ code: result, plan, genPrompt: promptText, photo: attachedPhoto, meta: nextMeta }));
       setDraftAtRestore(null);
       setShowChangeHint(false);
       setModifyWant('');
@@ -485,7 +488,7 @@ function CreatorSession({ restoreDraft }: { restoreDraft: boolean }) {
           ))}
         </div>
 
-        {(isStudent || isTeacher) && <PhotoUpload value={photo} onChange={(next) => {
+        {GENERATION_PHOTO_INPUT_ENABLED && !current && !editing && (isStudent || isTeacher) && <PhotoUpload value={photo} onChange={(next) => {
           if (waiting) abortRef.current?.abort();
           setPhoto(next);
         }} />}

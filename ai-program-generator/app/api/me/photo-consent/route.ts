@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
 import { PHOTO_CONSENT_VERSION } from '@/lib/server/photoConsent';
+import { GENERATION_PHOTO_INPUT_ENABLED } from '@/lib/ai/generationPrivacy';
 import { allowFixedWindow } from '@/lib/server/rateLimit';
 import { verifyActiveToken } from '@/lib/server/verifyActiveToken';
 
@@ -15,6 +16,9 @@ export async function POST(req: NextRequest) {
     uid = (await verifyActiveToken(token)).uid;
   } catch {
     return NextResponse.json({ error: '로그인이 만료됐어요. 다시 로그인해 주세요.' }, { status: 401 });
+  }
+  if (!GENERATION_PHOTO_INPUT_ENABLED) {
+    return NextResponse.json({ error: '지금은 사진을 첨부할 수 없어요.' }, { status: 403 });
   }
   try {
     if (!(await allowFixedWindow('photoConsentRate', uid, 10 * 60 * 1000, 20))) {

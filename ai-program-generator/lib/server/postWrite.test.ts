@@ -39,6 +39,11 @@ describe('서버 게시물 쓰기 검증', () => {
     expect(result.createdAt).toBeLessThan(input.createdAt);
   });
 
+  test('새 게시물에 첨부한 사진은 저장 경로에서 거절한다', async () => {
+    await expect(prepareNewPost({ ...valid(), photo: 'data:image/png;base64,AA==' }, student))
+      .rejects.toMatchObject({ status: 403, message: '지금은 사진을 첨부할 수 없어요.' });
+  });
+
   test('다른 사람의 UID·학급·별명 위조를 거부한다', async () => {
     await expect(prepareNewPost({ ...valid(), ownerUid: 'student-b' }, student)).rejects.toBeInstanceOf(PostWriteError);
     await expect(prepareNewPost({ ...valid(), authorName: '다른별명' }, student)).rejects.toBeInstanceOf(PostWriteError);

@@ -1,3 +1,4 @@
+import { GENERATION_PHOTO_INPUT_ENABLED } from '@/lib/ai/generationPrivacy';
 import { authedFetch } from '@/lib/client/authedFetch';
 import type { GeneratedCode, GenerateMode, GenerationMeta } from '@/lib/ai/types';
 import type { SystemPromptVariant } from '@/lib/ai/prompts';
@@ -70,7 +71,7 @@ export async function requestGenerateStream(
   variant: SystemPromptVariant = 'default',
   opts: StreamOpts = {},
 ): Promise<GeneratedCode> {
-  const res = await waitForAdmission(JSON.stringify({ prompt, mode, variant, photo: opts.photo, programType: opts.programType }), opts);
+  const res = await waitForAdmission(JSON.stringify({ prompt, mode, variant, photo: GENERATION_PHOTO_INPUT_ENABLED ? opts.photo : undefined, programType: opts.programType }), opts);
 
   const reader = res.body!.getReader();
   const decoder = new TextDecoder();

@@ -37,7 +37,7 @@ test('real emulator transactions admit at most two parallel owners and reuse rel
   } finally { await Promise.all(leases.map(x => x.release())); }
 }, 30_000);
 
-test.each([4, 10])('two BizRouter keys share %i real slots evenly with unchanged Gemini overflow', async (count) => {
+test.each([4, 10])('two BizRouter keys share %i real Sol slots evenly without Gemini overflow', async (count) => {
   vi.restoreAllMocks();
   vi.stubEnv('AI_PROVIDER', 'bizrouter-first');
   vi.stubEnv('GEN_BIZROUTER_CONCURRENCY', String(count));
@@ -49,7 +49,8 @@ test.each([4, 10])('two BizRouter keys share %i real slots evenly with unchanged
   vi.stubEnv('BIZROUTER_HIGH_MODEL', 'google/gemini-4-argon');
   const payload = { html: '<main>fixture</main>', css: '', javascript: '' };
   const fetchMock = vi.fn().mockImplementation(async () => new Response(
-    `data: ${JSON.stringify({ choices: [{ delta: { content: JSON.stringify(payload) }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`, { status: 200 },
+    `data: ${JSON.stringify({ choices: [{ delta: { content: JSON.stringify(payload) }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`,
+    { status: 200, headers: { 'x-bizrouter-routed-model': 'openai/gpt-6.2-sol' } },
   ));
   vi.stubGlobal('fetch', fetchMock);
   const leases: Awaited<ReturnType<typeof prepareUserGeneration>>[] = [];
@@ -59,12 +60,11 @@ test.each([4, 10])('two BizRouter keys share %i real slots evenly with unchanged
     const headers = fetchMock.mock.calls.map(x => x[1].headers.Authorization);
     expect(headers.filter(x => x === 'Bearer fixture-primary')).toHaveLength(count / 2);
     expect(headers.filter(x => x === 'Bearer fixture-secondary')).toHaveLength(count / 2);
-    for (let i = 0; i < 4; i++) {
-      const overflow = await prepareUserGeneration(`pool-overflow-${i}`, new AbortController().signal);
-      leases.push(overflow);
-      expect(overflow.provider).toBeInstanceOf(GeminiProvider);
+    for (const call of fetchMock.mock.calls) {
+      expect(JSON.parse(call[1].body)).toMatchObject({ model: 'openai/gpt-6.2-sol', models: ['openai/gpt-6.2-sol'] });
     }
     await expect(prepareUserGeneration('pool-full', new AbortController().signal)).rejects.toBeInstanceOf(GenerationBusyError);
+    expect((await adminDb.collection('generationSlots').get()).docs.map(doc => doc.id)).toHaveLength(count);
     expect(fetchMock).toHaveBeenCalledTimes(count);
   } finally {
     await Promise.all(leases.map(x => x.release()));
@@ -72,7 +72,7 @@ test.each([4, 10])('two BizRouter keys share %i real slots evenly with unchanged
   }
 }, 30_000);
 
-test('BizRouter-first uses primary slots, spills overflow, refuses full capacity and returns to primary after release', async () => {
+test('legacy BizRouter-first mode waits at capacity and reuses a Sol slot after release', async () => {
   vi.stubEnv('AI_PROVIDER', 'bizrouter-first');
   vi.stubEnv('GEN_BIZROUTER_CONCURRENCY', '2');
   vi.stubEnv('GEN_GEMINI_CONCURRENCY', '2');
@@ -86,19 +86,19 @@ test('BizRouter-first uses primary slots, spills overflow, refuses full capacity
   const leases: Awaited<ReturnType<typeof prepareUserGeneration>>[] = [];
   try {
     const input = { prompt: 'test', system: 'test', mode: 'generate' as const, tier: 'paid' as const };
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 2; i++) {
       const lease = await prepareUserGeneration(`burst-${i}`, new AbortController().signal);
       leases.push(lease);
       await lease.provider.generate(input);
     }
     expect(bizrouter).toHaveBeenCalledTimes(2);
-    expect(gemini).toHaveBeenCalledTimes(2);
+    expect(gemini).not.toHaveBeenCalled();
     await expect(prepareUserGeneration('full', new AbortController().signal)).rejects.toBeInstanceOf(GenerationBusyError);
     await leases[0].release();
     const replacement = await prepareUserGeneration('recovered', new AbortController().signal);
     leases.push(replacement);
     await replacement.provider.generate(input);
     expect(bizrouter).toHaveBeenCalledTimes(3);
-    expect(gemini).toHaveBeenCalledTimes(2);
+    expect(gemini).not.toHaveBeenCalled();
   } finally { await Promise.all(leases.map(x => x.release())); }
 }, 30_000);

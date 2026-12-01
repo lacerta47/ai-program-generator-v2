@@ -1,10 +1,18 @@
 import type { PlanFields } from '@/lib/firebase/types';
 import type { ProgramType, SurveyAnswers, SurveyStep } from './types';
 import { AI_PICK } from './types';
+import { GENERATION_NAME_INPUT_ENABLED, GENERATION_PHOTO_INPUT_ENABLED } from '@/lib/ai/generationPrivacy';
 
 /** showIf를 적용해 현재 답 기준 실제 노출 단계 */
 export function visibleSteps(type: ProgramType, answers: SurveyAnswers): SurveyStep[] {
-  return type.steps.filter((s) => !s.showIf || s.showIf(answers));
+  return type.steps.filter((step) => !step.showIf || step.showIf(answers)).flatMap((step) => {
+    const options = step.options.filter((option) =>
+      (GENERATION_PHOTO_INPUT_ENABLED || !option.needsPhoto) &&
+      (GENERATION_NAME_INPUT_ENABLED || !option.needsName),
+    );
+    if (!options.length) return [];
+    return [options.length === step.options.length ? step : { ...step, options }];
+  });
 }
 
 function selectedOptions(type: ProgramType, step: SurveyStep, answers: SurveyAnswers) {
