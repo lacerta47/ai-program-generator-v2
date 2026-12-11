@@ -470,8 +470,11 @@ function Console() {
           <span className="text-ink">
             학교 또는 수업 주최자의 절차에 따라 <strong>보호자(법정대리인) 동의</strong>를 받았음을 확인합니다.
             <span className="mt-1 block text-[13px] text-muted">
-              계정 발급, AI 만들기·고치기, 학급 내 작품 저장·열람에 대한 동의를 확인해 주세요.
-              선택 설문과 학급 밖 공유는 따로 확인해 주세요.{' '}
+              계정 발급, AI 만들기·고치기, 학급 내 작품 저장·열람과{' '}
+              <a href="/privacy" target="_blank" rel="noreferrer" className="text-brand-strong underline">
+                인증·AI 요청의 국외 처리(방침 5항)
+              </a>
+              를 안내하고 필요한 동의를 확인해 주세요. 선택 설문과 학급 밖 공유는 따로 확인해 주세요.{' '}
               <a href="/terms" target="_blank" rel="noreferrer" className="text-brand-strong underline">
                 교사·강사 이용 조건
               </a>
