@@ -376,6 +376,7 @@ textarea {
   font-size: 15px;
 }
 .legal th, .legal td {
+  overflow-wrap: anywhere;
   border: 1px solid var(--line);
   padding: 0.55rem 0.7rem;
   text-align: left;
