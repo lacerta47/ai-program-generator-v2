@@ -75,7 +75,7 @@ function Console() {
   const [password, setPassword] = useState('');
   const [limitType, setLimitType] = useState<'daily' | 'total'>('daily');
   const [limitValue, setLimitValue] = useState('');
-  // 보호자 동의 확인 — 만 14세 미만 아동은 수업 주최자의 절차에 따라 법정대리인 동의를 받은 뒤 계정을 발급한다(약관 제5조의2).
+  // 보호자 동의 확인 — 만 14세 미만 아동은 학교 절차로 법정대리인 동의를 받은 뒤 계정을 발급한다(약관 제5조의2).
   // 발급 때마다 다시 확인하도록 성공 후 해제한다(한 번 켜두고 계속 쓰는 것 방지).
   const [consentChecked, setConsentChecked] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -468,15 +468,11 @@ function Console() {
             className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--brand)]"
           />
           <span className="text-ink">
-            학교 또는 수업 주최자의 절차에 따라 <strong>보호자(법정대리인) 동의</strong>를 받았음을 확인합니다.
+            소속 학교의 절차에 따라 <strong>보호자(법정대리인) 동의</strong>를 받았음을 확인합니다.
             <span className="mt-1 block text-[13px] text-muted">
-              계정 발급, AI 만들기·고치기, 학급 내 작품 저장·열람과{' '}
-              <a href="/privacy" target="_blank" rel="noreferrer" className="text-brand-strong underline">
-                인증·AI 요청의 국외 처리(방침 5항)
-              </a>
-              를 안내하고 필요한 동의를 확인해 주세요. 선택 설문과 학급 밖 공유는 따로 확인해 주세요.{' '}
+              만 14세 미만 학생은 보호자 동의 후 계정을 만들 수 있어요.{' '}
               <a href="/terms" target="_blank" rel="noreferrer" className="text-brand-strong underline">
-                교사·강사 이용 조건
+                교사 이용 조건
               </a>
               을 확인해 주세요.
             </span>
