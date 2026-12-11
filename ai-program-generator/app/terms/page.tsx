@@ -1,4 +1,5 @@
 import LegalPage from '@/components/common/LegalPage';
+import LegalRevisionNotice from '@/components/common/LegalRevisionNotice';
 
 export const metadata = { title: '이용약관 — LUN' };
 
@@ -7,6 +8,7 @@ export const metadata = { title: '이용약관 — LUN' };
 export default function TermsPage() {
   return (
     <LegalPage title="이용약관" updatedAt="2026년 7월 26일">
+      <LegalRevisionNotice kind="terms" />
       <h2>제1조 (목적)</h2>
       <p>
         이 약관은 아름다운교육연구소(이하 &lsquo;연구소&rsquo;)가 제공하는 LUN 서비스(이하 &lsquo;서비스&rsquo;)의 이용

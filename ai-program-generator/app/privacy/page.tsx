@@ -1,10 +1,12 @@
 import LegalPage from '@/components/common/LegalPage';
+import LegalRevisionNotice from '@/components/common/LegalRevisionNotice';
 
 export const metadata = { title: '개인정보처리방침 — LUN' };
 
 export default function PrivacyPage() {
   return (
     <LegalPage title="개인정보처리방침">
+      <LegalRevisionNotice kind="privacy" />
       <p>
         이 방침은 아름다운교육연구소(이하 &lsquo;연구소&rsquo;)가 LUN 서비스(이하 &lsquo;서비스&rsquo;)에서 어떤 정보를
         어떻게 다루는지 알려 드립니다.
