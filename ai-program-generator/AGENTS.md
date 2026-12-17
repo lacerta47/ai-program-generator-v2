@@ -51,7 +51,7 @@ firebase deploy --only firestore:rules,firestore:indexes
 - Unit tests use Vitest and cover pure `lib/**/*.test.ts` logic. For a change
   to pure logic, add or update a focused test.
 - Tests have three layers: unit (`npm test`), route handlers (`test:api`),
-  and Firestore client SDK/emulator (`test:rules`, Java 21). CI runs build
+  and Firestore client SDK/emulator (`test:rules`, Java 25 or later). CI runs build
   and firestore-rules jobs. Update the layer affected by the change.
 - Bridge logic uses `node --test scripts/ai-bridge/*.test.mjs`; these tests
   must not make real AI calls. Explicitly authorized live bridge checks are
