@@ -17,6 +17,7 @@ export default defineConfig({
       'lib/server/generationQuota.test.ts',
       'lib/server/generationFeedback.test.ts',
       'lib/server/operationsEmail.test.ts',
+      'lib/preview/route.test.ts',
     ],
     environment: 'node',
   },
