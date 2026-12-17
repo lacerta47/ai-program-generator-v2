@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Maximize, Minimize, ZoomIn, ZoomOut } from 'lucide-react';
 import type { GeneratedCode } from '@/lib/ai/types';
 import { authedFetch } from '@/lib/client/authedFetch';
 import { previewOrigin } from '@/lib/client/previewOrigin';
+import { PREVIEW_PROBE_TIMEOUT_MS, readPreviewProbe, type PreviewProblem } from '@/lib/preview/probe';
 import LoadingDots from './LoadingDots';
 import Button from './Button';
 
@@ -22,6 +23,7 @@ interface Props {
   onNeedLogin?: () => void;
   /** iframe 강제 리마운트용 key */
   frameKey?: string | number;
+  onPreviewProblem?: (problem: PreviewProblem | null) => void;
   className?: string;
 }
 
@@ -71,8 +73,11 @@ function requestPreviewId(code: GeneratedCode, photo?: string): Promise<string> 
 const FIT_SCALE = 0.5;
 
 /** 생성된 프로그램 미리보기 iframe(프로세스 격리) + 전체화면 토글 + "맞춤" 축소배율 토글 */
-export default function FullscreenFrame({ code, title, postId, photo, onNeedLogin, frameKey, className = '' }: Props) {
+export default function FullscreenFrame({ code, title, postId, photo, onNeedLogin, frameKey, onPreviewProblem, className = '' }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const diagnose = Boolean(onPreviewProblem && !postId);
+  const [probeUnavailable, setProbeUnavailable] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fit, setFit] = useState(false);
   const [src, setSrc] = useState<string | null>(null);
@@ -103,7 +108,7 @@ export default function FullscreenFrame({ code, title, postId, photo, onNeedLogi
     // 즉석 생성 코드: 로그인 토큰으로 POST
     requestPreviewId(code, photo)
       .then((id) => {
-        if (alive) setSrc(`${previewOrigin()}/api/preview/${id}`);
+        if (alive) setSrc(`${previewOrigin()}/api/preview/${id}${diagnose ? '?probe=1' : ''}`);
       })
       .catch((e) => {
         if (!alive) return;
@@ -113,7 +118,47 @@ export default function FullscreenFrame({ code, title, postId, photo, onNeedLogi
     return () => {
       alive = false;
     };
-  }, [code, postId, photo, frameKey, retry]);
+  }, [code, postId, photo, frameKey, retry, diagnose]);
+
+  useLayoutEffect(() => {
+    onPreviewProblem?.(null);
+    setProbeUnavailable(false);
+    if (!src || !diagnose) return;
+
+    // A new iframe is mounted for each source and retry. This signal is advisory only.
+    const expectedFrame = frameRef.current?.contentWindow ?? null;
+    let ready = false;
+    let timer = window.setTimeout(() => setProbeUnavailable(true), PREVIEW_PROBE_TIMEOUT_MS);
+    function receive(event: MessageEvent) {
+      const message = readPreviewProbe(event, expectedFrame);
+      if (!message) return;
+      if (message.phase === 'ready') {
+        ready = true;
+        // The program may reload its own frame, starting a fresh diagnosis.
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => setProbeUnavailable(true), PREVIEW_PROBE_TIMEOUT_MS);
+        setProbeUnavailable(false);
+        onPreviewProblem?.(null);
+        return;
+      }
+      if (!ready) return;
+      ready = false;
+      window.clearTimeout(timer);
+      setProbeUnavailable(false);
+      onPreviewProblem?.(message.status === 'ok' ? null : message.status);
+    }
+    window.addEventListener('message', receive);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('message', receive);
+    };
+  }, [src, diagnose, onPreviewProblem, frameKey, retry]);
+
+  function retryPreview() {
+    if (!postId) previewIdCache.get(code)?.delete(photo ?? '');
+    setSrc(null);
+    setRetry((value) => value + 1);
+  }
 
   function toggle() {
     if (!document.fullscreenElement) {
@@ -139,13 +184,14 @@ export default function FullscreenFrame({ code, title, postId, photo, onNeedLogi
       ) : failed ? (
         <div className="grid h-full place-items-center gap-3 p-6 text-center">
           <p className="text-[17px] text-muted">미리보기를 불러오지 못했어요.</p>
-          <Button variant="primary" onClick={() => setRetry((r) => r + 1)}>
+          <Button variant="primary" onClick={retryPreview}>
             다시 보기
           </Button>
         </div>
       ) : src ? (
         <iframe
-          key={`${frameKey ?? ''}-${src}`}
+          ref={frameRef}
+          key={`${frameKey ?? ''}-${src}-${retry}`}
           className={fit ? 'bg-white' : 'h-full w-full bg-white'}
           style={
             fit
@@ -164,6 +210,12 @@ export default function FullscreenFrame({ code, title, postId, photo, onNeedLogi
       ) : (
         <div className="grid h-full place-items-center">
           <LoadingDots />
+        </div>
+      )}
+      {src && diagnose && probeUnavailable && (
+        <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-center gap-3 rounded-[var(--r-md)] border-2 border-line bg-surface p-3">
+          <p role="status" className="text-[17px] text-ink">미리보기가 잘 열렸는지 확인하지 못했어요.</p>
+          <Button variant="ghost" onClick={retryPreview}>다시 보기</Button>
         </div>
       )}
       <div className="absolute right-3 top-3 flex gap-1.5">

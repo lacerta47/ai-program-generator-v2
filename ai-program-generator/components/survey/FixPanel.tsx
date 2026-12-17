@@ -1,6 +1,7 @@
 'use client';
 
 import { Wrench } from 'lucide-react';
+import type { Ref } from 'react';
 import Button from '@/components/ui/Button';
 import { TextArea } from '@/components/ui/Field';
 
@@ -11,6 +12,7 @@ import { TextArea } from '@/components/ui/Field';
  */
 export default function FixPanel({
   want,
+  wantRef,
   onWantChange,
   actual,
   onActualChange,
@@ -18,6 +20,7 @@ export default function FixPanel({
   challenge,
 }: {
   want: string;
+  wantRef?: Ref<HTMLTextAreaElement>;
   onWantChange: (value: string) => void;
   actual: string;
   onActualChange: (value: string) => void;
@@ -36,6 +39,7 @@ export default function FixPanel({
         <label className="flex flex-col gap-1.5">
           <span className="text-[15px] font-medium text-ink">✨ 이렇게 되면 좋겠어요</span>
           <TextArea
+            ref={wantRef}
             value={want}
             onChange={(e) => onWantChange(e.target.value)}
             placeholder={challenge || '예: 정답을 맞히면 폭죽이 팡 터져요'}

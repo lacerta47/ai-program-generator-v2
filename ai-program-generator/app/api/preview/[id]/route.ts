@@ -28,7 +28,7 @@ export async function GET(
   }
 
   const { id } = await params;
-  const doc = await getPreview(id);
+  const doc = await getPreview(id, { probe: req.nextUrl.searchParams.get('probe') === '1' });
   if (!doc) {
     return new Response(
       '<p style="font-family:sans-serif;color:#888;text-align:center;margin-top:3em">미리보기가 만료됐어요. 다시 생성하거나 새로고침해 주세요.</p>',

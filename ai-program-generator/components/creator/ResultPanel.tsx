@@ -17,6 +17,8 @@ import { currentStage, STAGE_LABEL, STAGE_CONCEPT, STAGE_ORDER } from '@/lib/ai/
 import { Tip } from './Tip';
 import LogicCard from '@/components/common/LogicCard';
 import WorkHistoryControls from './WorkHistoryControls';
+import PreviewRepairNotice, { previewRepairText } from './PreviewRepairNotice';
+import type { PreviewProblem } from '@/lib/preview/probe';
 import type { WorkHistory } from '@/lib/creator/workHistory';
 
 type CodeTab = 'html' | 'css' | 'javascript';
@@ -100,7 +102,14 @@ export default function ResultPanel({
     (isRemix ? '예: 색을 바꿔요 · 더 빠르게 해요 · 규칙을 하나 바꿔요' : '예: 버튼을 누르면 점수가 1점 올라가길 원해');
   const [codeTab, setCodeTab] = useState<CodeTab>('html');
   const [copied, setCopied] = useState(false);
+  const [previewProblem, setPreviewProblem] = useState<PreviewProblem | null>(null);
   const { toast } = useToast();
+
+  function preparePreviewRepair(problem: PreviewProblem) {
+    if (!modifyActual.trim()) setModifyActual(previewRepairText(problem).actual);
+    if (!modifyWant.trim()) setModifyWant('처음 만들려던 화면이 보이고 잘 움직이게 해 줘.');
+    modifyRef.current?.focus();
+  }
 
   async function handleCopy() {
     try {
@@ -240,6 +249,7 @@ export default function ResultPanel({
                 code={code}
                 photo={photo}
                 onNeedLogin={onNeedLogin}
+                onPreviewProblem={setPreviewProblem}
                 title="내가 만든 프로그램 미리보기"
                 className="h-full min-h-[52vh] w-full"
               />
@@ -277,6 +287,10 @@ export default function ResultPanel({
               </div>
             )}
           </div>
+
+          {resultTab === 'preview' && previewProblem && (
+            <PreviewRepairNotice problem={previewProblem} onHelp={() => preparePreviewRepair(previewProblem)} />
+          )}
 
           {/* 수정 요청(디버깅 대화) — 기대(필수) + 실제(선택) */}
           <div className="flex flex-col gap-2.5 rounded-[var(--r-md)] bg-surface-2 p-4">

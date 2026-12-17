@@ -14,6 +14,7 @@ export default defineConfig({
       'lib/server/generationFeedback.test.ts',
       'lib/server/operationsEmail.test.ts',
       'lib/server/exampleGenerationCron.test.ts',
+      'lib/preview/route.test.ts',
     ],
     environment: 'node',
   },

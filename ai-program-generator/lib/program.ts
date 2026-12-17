@@ -1,13 +1,15 @@
 import type { GeneratedCode } from './ai/types';
+import { PREVIEW_PROBE_SCRIPT } from './preview/probeScript';
 
-/** iframe srcDoc 용: css/js를 인라인한 단일 HTML 문서 */
-export function buildPreviewDoc(code: GeneratedCode): string {
+/** 교차 출처 iframe에서 실행할 단일 HTML 문서. */
+export function buildPreviewDoc(code: GeneratedCode, { probe = false }: { probe?: boolean } = {}): string {
+  const diagnostic = probe ? `<script>${PREVIEW_PROBE_SCRIPT}</script>\n` : '';
   return `<!DOCTYPE html>
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<style>${code.css}</style>
+${diagnostic}<style>${code.css}</style>
 </head>
 <body>
 ${code.html}

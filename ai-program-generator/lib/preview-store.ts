@@ -58,7 +58,7 @@ export async function deleteExpiredPreviews(maxDocs = 5000): Promise<number> {
   return deleted;
 }
 
-export async function getPreview(id: string): Promise<string | null> {
+export async function getPreview(id: string, { probe = false }: { probe?: boolean } = {}): Promise<string | null> {
   if (!/^[0-9a-f-]{36}$/.test(id)) return null;
   const snap = await adminDb.collection(COL).doc(id).get();
   if (!snap.exists) return null;
@@ -69,5 +69,5 @@ export async function getPreview(id: string): Promise<string | null> {
   }
   if (!data.code) return null; // 구버전/손상 레코드 방어
   // 펼치기: __PHOTO__ → data-URI 치환 후 단일 HTML 문서로. N회 인라인은 여기(HTTP 응답)에만, 1MB 무관.
-  return buildPreviewDoc(substitutePhoto(data.code, data.photo));
+  return buildPreviewDoc(substitutePhoto(data.code, data.photo), { probe });
 }

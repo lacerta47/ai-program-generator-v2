@@ -13,6 +13,8 @@ import { requestGenerateStream } from '@/lib/client/generate';
 import { currentStage, STAGE_ORDER, STAGE_LABEL_EASY, type StreamStage } from '@/lib/ai/streamStages';
 import { buildModifyPrompt } from '@/components/creator/prompts';
 import WorkHistoryControls from '@/components/creator/WorkHistoryControls';
+import PreviewRepairNotice, { previewRepairText } from '@/components/creator/PreviewRepairNotice';
+import type { PreviewProblem } from '@/lib/preview/probe';
 import { useWorkSessionKey } from '@/components/creator/useWorkSessionKey';
 import PhotoUpload from '@/components/creator/PhotoUpload';
 import { GENERATION_PHOTO_INPUT_ENABLED } from '@/lib/ai/generationPrivacy';
@@ -65,6 +67,8 @@ function SurveySession() {
   // 결과 화면 '고치기'(디버깅 대화) — 기대(want, 필수) + 실제(actual, 선택)
   const [fixWant, setFixWant] = useState('');
   const [fixActual, setFixActual] = useState('');
+  const [previewProblem, setPreviewProblem] = useState<PreviewProblem | null>(null);
+  const fixWantRef = useRef<HTMLTextAreaElement>(null);
   // 고치기 성공 후 '무엇이 바뀌었을까?' 성찰 힌트 노출(원인→결과 연결)
   const [showChangeHint, setShowChangeHint] = useState(false);
   // 가이드 모달 — 첫 방문 자동 + 도움말 버튼 재오픈
@@ -431,6 +435,12 @@ function SurveySession() {
     setStepIdx(steps.length);
   }
 
+  function preparePreviewRepair(problem: PreviewProblem) {
+    if (!fixActual.trim()) setFixActual(previewRepairText(problem).actual);
+    if (!fixWant.trim()) setFixWant('처음 만들려던 화면이 보이고 잘 움직이게 해 줘.');
+    fixWantRef.current?.focus();
+  }
+
   // 결과 화면 — 단, 고치는 중(busy)이면 건너뛰고 아래 busy 화면을 보여준다.
   // 수정 중에도 기존 결과는 보관하되 로딩 화면을 먼저 보여 준다.
   if (history && current && type && !busy) {
@@ -467,9 +477,14 @@ function SurveySession() {
           code={current.code}
           photo={current.photo ?? undefined}
           title={type.label}
+          onPreviewProblem={setPreviewProblem}
           className="h-[78vh] w-full overflow-hidden rounded-[var(--r-md)] border-2 border-line"
         />
+        {previewProblem && (
+          <PreviewRepairNotice problem={previewProblem} onHelp={() => preparePreviewRepair(previewProblem)} />
+        )}
         <FixPanel
+          wantRef={fixWantRef}
           want={fixWant}
           onWantChange={setFixWant}
           actual={fixActual}
