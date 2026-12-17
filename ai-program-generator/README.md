@@ -42,7 +42,7 @@ node scripts/set-admin.mjs your@email.com
 
 ## 배포 전 점검
 
-배포할 커밋에서 `npm run test:api`와 `npm run test:rules`가 통과했는지 CI에서 확인한다. 로컬에서 규칙 테스트를 실행할 때는 Java 21과 비어 있는 Firestore 에뮬레이터 포트(8080)가 필요하다.
+배포할 커밋에서 `npm run test:api`와 `npm run test:rules`가 통과했는지 CI에서 확인한다. 로컬에서 규칙 테스트를 실행할 때는 Java 25 이상과 비어 있는 Firestore 에뮬레이터 포트(8080)가 필요하다.
 
 같은 커밋의 스테이징에서 서로 다른 반의 테스트 학생 계정, 해당 반의 테스트 교사 계정, 이메일 인증을 마친 일반 회원 테스트 계정과 가상 데이터로 확인한다.
 
