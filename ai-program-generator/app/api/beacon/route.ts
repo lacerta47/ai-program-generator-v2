@@ -19,8 +19,12 @@ export async function POST(req: NextRequest) {
   const ipHash = createHash('sha256').update(ip).digest('hex').slice(0, 16);
   // 상한 초과면 조용히 무시(집계만 안 함 — 사용자 경험엔 영향 없음).
   if (await allowFixedWindow('beaconRate', ipHash, DAY_MS, MAX_PER_IP)) {
-    const day = todayKeyKST();
-    await adminDb.doc(`stats/${day}`).set({ visits: FieldValue.increment(1) }, { merge: true }).catch(() => {});
+    const now = Date.now();
+    const hour = (new Date(now).getUTCHours() + 9) % 24;
+    await adminDb.doc(`stats/${todayKeyKST(now)}`).set({
+      visits: FieldValue.increment(1),
+      visitsByHour: { [hour]: FieldValue.increment(1) },
+    }, { merge: true }).catch(() => {});
   }
   return new NextResponse(null, { status: 204 });
 }

@@ -18,16 +18,17 @@ async function sumUsage(fromKey: string, toKey: string): Promise<number> {
   return snap.docs.reduce((s, d) => s + ((d.data().count as number) || 0), 0);
 }
 
-// Gemini 2.5-flash 요율(비용 실측 — 변경 시 갱신). thinking은 출력으로 과금. flash-lite 폴백은 더 싸 약간 과대추정.
-const PRICE_IN_PER_TOKEN = 0.3 / 1_000_000;
-const PRICE_OUT_PER_TOKEN = 2.5 / 1_000_000;
-
 interface StatsAgg {
   visits: number;
   genCount: number;
   tokensIn: number;
   tokensOut: number;
   tokensThinking: number;
+  costMicrowon: number;
+  costMeasured: number;
+  costMissing: number;
+  completedCostMicrowon: number;
+  completedCostMeasured: number;
   /** 생성 코드 게이트 탈락(사용자 경로) — 총건수·사유별. 새 검사가 정상 작품을 막는지 감시용. */
   gateFail: number;
   gateFailBy: Record<string, number>;
@@ -48,6 +49,7 @@ async function sumStats(fromKey: string, toKey: string): Promise<StatsAgg> {
   const snap = await adminDb.collection('stats').orderBy(FieldPath.documentId()).startAt(fromKey).endAt(toKey).get();
   const a: StatsAgg = {
     visits: 0, genCount: 0, tokensIn: 0, tokensOut: 0, tokensThinking: 0,
+    costMicrowon: 0, costMeasured: 0, costMissing: 0, completedCostMicrowon: 0, completedCostMeasured: 0,
     gateFail: 0, gateFailBy: {}, gateFailExample: 0, gateFailExampleBy: {},
   };
   for (const d of snap.docs) {
@@ -57,6 +59,11 @@ async function sumStats(fromKey: string, toKey: string): Promise<StatsAgg> {
     a.tokensIn += (x.tokensIn as number) || 0;
     a.tokensOut += (x.tokensOut as number) || 0;
     a.tokensThinking += (x.tokensThinking as number) || 0;
+    a.costMicrowon += (x.costMicrowon as number) || 0;
+    a.costMeasured += (x.costMeasured as number) || 0;
+    a.costMissing += (x.costMissing as number) || 0;
+    a.completedCostMicrowon += (x.completedCostMicrowon as number) || 0;
+    a.completedCostMeasured += (x.completedCostMeasured as number) || 0;
     a.gateFail += (x.gateFail as number) || 0;
     a.gateFailExample += (x.gateFailExample as number) || 0;
     addBy(a.gateFailBy, x.gateFailBy);
@@ -77,17 +84,19 @@ function gate(a: StatsAgg) {
   };
 }
 
-/** 토큰 집계 → 달러 비용 + 건당 비용(4자리 반올림). thinking은 출력으로 과금. */
+/** BizRouter가 알려 준 원화 금액만 합산한다. */
 function cost(a: StatsAgg) {
-  const usd = a.tokensIn * PRICE_IN_PER_TOKEN + (a.tokensOut + a.tokensThinking) * PRICE_OUT_PER_TOKEN;
-  const round = (n: number) => Math.round(n * 10000) / 10000;
   return {
     genCount: a.genCount,
     tokensIn: a.tokensIn,
     tokensOut: a.tokensOut,
     tokensThinking: a.tokensThinking,
-    usd: round(usd),
-    usdPerGen: a.genCount ? round(usd / a.genCount) : 0,
+    usd: null,
+    usdPerGen: null,
+    krw: a.costMeasured ? a.costMicrowon / 1_000_000 : null,
+    krwPerGen: a.completedCostMeasured ? a.completedCostMicrowon / 1_000_000 / a.completedCostMeasured : null,
+    costMeasured: a.costMeasured,
+    costMissing: a.costMissing,
   };
 }
 

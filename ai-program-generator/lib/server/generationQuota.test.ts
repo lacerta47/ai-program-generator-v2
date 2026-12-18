@@ -1,11 +1,12 @@
 import { NextRequest } from 'next/server';
+import { FieldValue } from 'firebase-admin/firestore';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   verify: vi.fn(), limit: vi.fn(), reserve: vi.fn(), refund: vi.fn(),
   studentReserve: vi.fn(), studentRefund: vi.fn(), stream: vi.fn(), exemplar: vi.fn(),
   transaction: vi.fn(), get: vi.fn(), set: vi.fn(), provider: vi.fn(), release: vi.fn(),
-  admission: vi.fn(), start: vi.fn(), photoEnabled: vi.fn(),
+  admission: vi.fn(), start: vi.fn(), photoEnabled: vi.fn(), stats: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/server/verifyActiveToken', () => ({ verifyActiveToken: mocks.verify }));
@@ -13,24 +14,28 @@ vi.mock('@/lib/admin/usageConfig', () => ({ readEffectiveTotalLimit: mocks.limit
 vi.mock('@/lib/server/memberQuota', () => ({ reserveMemberQuota: mocks.reserve, refundMemberQuota: mocks.refund }));
 vi.mock('@/lib/server/studentQuota', () => ({ reserveStudentQuota: mocks.studentReserve, refundStudentQuota: mocks.studentRefund }));
 vi.mock('@/lib/ai/provider', () => ({ prepareUserGeneration: mocks.provider }));
-vi.mock('@/lib/admin/exemplars', () => ({ getExemplar: mocks.exemplar, isProgramTypeId: () => false }));
+vi.mock('@/lib/admin/exemplars', () => ({ getExemplar: mocks.exemplar, isProgramTypeId: (id: unknown) => id === 'paint' }));
 vi.mock('@/lib/ai/typeGuides', () => ({ getTypeGuide: () => '' }));
 vi.mock('@/lib/server/genRate', () => ({ allowGenerate: mocks.start, allowGenerateAdmission: mocks.admission }));
 vi.mock('@/lib/server/photoConsent', () => ({ hasPhotoConsent: async () => true }));
 vi.mock('@/lib/ai/generationPrivacy', () => ({ get GENERATION_PHOTO_INPUT_ENABLED() { return mocks.photoEnabled(); } }));
 vi.mock('@/lib/server/gateStats', () => ({ recordGateFail: vi.fn() }));
 vi.mock('@/lib/firebase/admin', () => ({ adminDb: {
-  doc: (path: string) => ({ path, get: () => mocks.get(path) }),
-  collection: () => ({ doc: (path: string) => ({ path }) }),
+  doc: (path: string) => ({ path, get: () => mocks.get(path), set: mocks.stats }),
+  collection: () => ({
+    doc: (path: string) => ({ path }),
+    where: () => ({ count: () => ({ get: async () => ({ data: () => ({ count: 0 }) }) }) }),
+  }),
   runTransaction: mocks.transaction,
 } }));
 
 import { POST } from '@/app/api/generate/route';
-import { GenerationBusyError, UserFacingError } from '@/lib/ai/errors';
+import { GenerationBusyError, ProviderHttpError, UserFacingError } from '@/lib/ai/errors';
+import type { GenerateInput } from '@/lib/ai/types';
 import { GET as getUsage } from '@/app/api/me/usage/route';
-const request = () => new NextRequest('http://localhost/api/generate', {
+const request = (overrides = {}) => new NextRequest('http://localhost/api/generate', {
   method: 'POST', headers: { authorization: 'Bearer mock-token' },
-  body: JSON.stringify({ prompt: '테스트', mode: 'generate' }),
+  body: JSON.stringify({ prompt: '테스트', mode: 'generate', ...overrides }),
 });
 
 beforeEach(() => {
@@ -52,6 +57,52 @@ beforeEach(() => {
 });
 
 describe('생성 API 역할별 한도 연결 — 실제 AI 호출 없음', () => {
+  test('선택형 완료와 토큰은 한 번만 집계하고 사용자 내용은 저장하지 않는다', async () => {
+    mocks.verify.mockResolvedValue({ uid: 'student-id', student: true });
+    mocks.stream.mockImplementation(async function* (input: GenerateInput) {
+      input.onCostKrw?.(12.125);
+      const done = { type: 'done', code: {}, usage: { input: 50, output: 20, thinking: 3 } };
+      yield done;
+      yield done;
+    });
+    const res = await POST(request({ variant: 'survey', programType: 'paint' }));
+    expect(await res.text()).toContain('"type":"done"');
+    const inc = FieldValue.increment;
+    expect(mocks.stats).toHaveBeenCalledExactlyOnceWith({
+      genCount: inc(1), genByFlow: { survey: inc(1) }, genByRole: { student: inc(1) },
+      surveyByType: { paint: inc(1) }, tokensByFlow: { survey: inc(73) },
+      tokensIn: inc(50), tokensOut: inc(20), tokensThinking: inc(3),
+      genResult: { success: inc(1) }, genDurationMs: expect.anything(), genDurationBands: { 5: inc(1) },
+      costMicrowon: inc(12125000), costMeasured: inc(1),
+      completedCostMicrowon: inc(12125000), completedCostMeasured: inc(1),
+    }, { merge: true });
+  });
+
+  test('토큰 정보가 일부만 있어도 완료는 세고 사용량 미수신에 포함한다', async () => {
+    mocks.stream.mockImplementation(async function* () {
+      yield { type: 'done', code: {}, usage: { input: 50, output: 0, thinking: 0 } };
+    });
+    const response = await POST(request({ programType: 'paint', role: 'admin' }));
+    expect(await response.text()).toContain('"type":"done"');
+    const inc = FieldValue.increment;
+    expect(mocks.stats).toHaveBeenCalledExactlyOnceWith({
+      genCount: inc(1), genByFlow: { create: inc(1) }, genByRole: { member: inc(1) }, usageMissing: inc(1),
+      genResult: { success: inc(1) }, genDurationMs: expect.anything(), genDurationBands: { 5: inc(1) }, costMissing: inc(1),
+    }, { merge: true });
+  });
+
+  test('사용량 없는 고치기는 완료에 포함하고 통계 오류로 환불하지 않는다', async () => {
+    mocks.stats.mockRejectedValueOnce(new Error('unavailable'));
+    const res = await POST(request({ variant: 'survey', programType: 'paint', mode: 'modify' }));
+    expect(await res.text()).toContain('"type":"done"');
+    const inc = FieldValue.increment;
+    expect(mocks.stats).toHaveBeenCalledExactlyOnceWith({
+      genCount: inc(1), genByFlow: { modify: inc(1) }, genByRole: { member: inc(1) }, usageMissing: inc(1),
+      genResult: { success: inc(1) }, genDurationMs: expect.anything(), genDurationBands: { 5: inc(1) }, costMissing: inc(1),
+    }, { merge: true });
+    expect(mocks.refund).not.toHaveBeenCalled();
+  });
+
   test.each(['google.com', 'password'])('%s 일반 회원은 총 한도 경로를 사용', async (provider) => {
     mocks.verify.mockResolvedValue({ uid: 'member', email_verified: true, firebase: { sign_in_provider: provider } });
     const response = await POST(request());
@@ -87,12 +138,32 @@ describe('생성 API 역할별 한도 연결 — 실제 AI 호출 없음', () =>
     expect(mocks.stream).not.toHaveBeenCalled();
   });
 
-  test('AI 실패 시 총 한도를 예약일 기준으로 환불한다', async () => {
-    mocks.stream.mockImplementation(async function* () { yield { type: 'delta', text: 'mock' }; throw new Error('mock failure'); });
+  test('AI 실패 시 비용과 원인을 남기고 총 한도를 예약일 기준으로 환불한다', async () => {
+    mocks.stream.mockImplementation(async function* (input: GenerateInput) {
+      yield { type: 'delta', text: 'mock' };
+      input.onCostKrw?.(0.125);
+      throw new ProviderHttpError(429);
+    });
     const response = await POST(request());
     expect(await response.text()).toContain('"type":"error"');
     const reservation = mocks.reserve.mock.calls[0];
+    const inc = FieldValue.increment;
+    expect(mocks.stats).toHaveBeenCalledExactlyOnceWith({
+      genResult: { failed: inc(1) }, genFailureBy: { providerLimit: inc(1) },
+      costMeasured: inc(1), costMicrowon: inc(125000),
+    }, { merge: true });
     expect(mocks.refund).toHaveBeenCalledExactlyOnceWith('member', 1, reservation[3]);
+  });
+
+  test('완료 없이 스트림이 끝나면 실패 처리하고 한도를 복구한다', async () => {
+    mocks.stream.mockImplementation(async function* () { yield { type: 'delta', partial: { html: '<main>' } }; });
+    const response = await POST(request());
+    expect(await response.text()).toContain('"type":"error"');
+    const inc = FieldValue.increment;
+    expect(mocks.stats).toHaveBeenCalledExactlyOnceWith({
+      genResult: { failed: inc(1) }, genFailureBy: { other: inc(1) }, costMissing: inc(1),
+    }, { merge: true });
+    expect(mocks.refund).toHaveBeenCalledOnce();
   });
 
   test('스트림 취소와 뒤늦은 오류가 겹쳐도 환불은 한 번만 한다', async () => {
@@ -110,6 +181,10 @@ describe('생성 API 역할별 한도 연결 — 실제 AI 호출 없음', () =>
     resume();
     await cancelled;
     await vi.waitFor(() => expect(mocks.refund).toHaveBeenCalledTimes(1));
+    const inc = FieldValue.increment;
+    expect(mocks.stats).toHaveBeenCalledExactlyOnceWith({
+      genResult: { cancelled: inc(1) }, costMissing: inc(1),
+    }, { merge: true });
   });
 
   test('학생은 기존 학급 한도를 사용한다', async () => {

@@ -1,5 +1,7 @@
 import { GENERATION_PHOTO_INPUT_ENABLED } from '@/lib/ai/generationPrivacy';
 import { authedFetch } from '@/lib/client/authedFetch';
+import { reportOperation } from '@/lib/client/reportOperation';
+import type { OperationEvent } from '@/lib/operationsMetrics';
 import type { GeneratedCode, GenerateMode, GenerationMeta } from '@/lib/ai/types';
 import type { SystemPromptVariant } from '@/lib/ai/prompts';
 
@@ -32,6 +34,7 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
 /** 실행 전 슬롯 부족만 재시도한다. 통신 실패는 이미 실행됐는지 판별할 수 없다. */
 async function waitForAdmission(body: string, opts: StreamOpts): Promise<Response> {
   let deadline: number | undefined;
+  let outcome: Extract<OperationEvent, { type: 'wait' }>['outcome'] = 'error';
   let retries = 0;
   try {
     for (;;) {
@@ -40,7 +43,10 @@ async function waitForAdmission(body: string, opts: StreamOpts): Promise<Respons
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: opts.signal,
       });
       opts.signal?.throwIfAborted();
-      if (res.ok && res.body) return res;
+      if (res.ok && res.body) {
+        outcome = 'admitted';
+        return res;
+      }
       const data = await res.json().catch(() => ({}));
       if (res.status !== 503 || data?.code !== 'generation_busy' || data?.retryable !== true) {
         throw new Error(data?.error || data?.detail || `요청 실패 (${res.status})`);
@@ -52,14 +58,22 @@ async function waitForAdmission(body: string, opts: StreamOpts): Promise<Respons
         ? seconds * 1000 : Math.max(0, Date.parse(header ?? '') - Date.now()) || 3000;
       const delay = Math.max(retryAfter, Math.min(20_000, 3000 * 2 ** retries)) + Math.floor(Math.random() * 1000);
       if (retries >= 10 || Date.now() + delay >= deadline) {
+        outcome = 'timeout';
         throw new Error('아직 친구들이 만들고 있어요. 잠깐 쉬었다가 다시 해볼까요?');
       }
       opts.onWaiting?.(true);
       await pause(delay, opts.signal);
-      if (Date.now() >= deadline) throw new Error('아직 친구들이 만들고 있어요. 잠깐 쉬었다가 다시 해볼까요?');
+      if (Date.now() >= deadline) {
+        outcome = 'timeout';
+        throw new Error('아직 친구들이 만들고 있어요. 잠깐 쉬었다가 다시 해볼까요?');
+      }
       retries++;
     }
   } finally {
+    if (deadline !== undefined) {
+      const ms = Math.max(0, Math.min(180_000, Date.now() - (deadline - 120_000)));
+      reportOperation({ type: 'wait', outcome: opts.signal?.aborted ? 'cancelled' : outcome, retries, ms });
+    }
     opts.onWaiting?.(false);
   }
 }

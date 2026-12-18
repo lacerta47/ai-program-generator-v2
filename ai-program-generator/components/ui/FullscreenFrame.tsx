@@ -4,10 +4,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Maximize, Minimize, ZoomIn, ZoomOut } from 'lucide-react';
 import type { GeneratedCode } from '@/lib/ai/types';
 import { authedFetch } from '@/lib/client/authedFetch';
+import { reportOperation } from '@/lib/client/reportOperation';
 import { previewOrigin } from '@/lib/client/previewOrigin';
 import { PREVIEW_PROBE_TIMEOUT_MS, readPreviewProbe, type PreviewProblem } from '@/lib/preview/probe';
 import LoadingDots from './LoadingDots';
 import Button from './Button';
+
+// Toggling the preview tab can mount the same work again in the same page.
+const reportedPreviewProblems = new WeakMap<GeneratedCode, Set<PreviewProblem>>();
 
 interface Props {
   code: GeneratedCode;
@@ -145,6 +149,14 @@ export default function FullscreenFrame({ code, title, postId, photo, onNeedLogi
       ready = false;
       window.clearTimeout(timer);
       setProbeUnavailable(false);
+      if (message.status !== 'ok') {
+        const reported = reportedPreviewProblems.get(code) ?? new Set<PreviewProblem>();
+        if (!reported.has(message.status)) {
+          reported.add(message.status);
+          reportedPreviewProblems.set(code, reported);
+          reportOperation({ type: 'preview', outcome: message.status });
+        }
+      }
       onPreviewProblem?.(message.status === 'ok' ? null : message.status);
     }
     window.addEventListener('message', receive);
@@ -152,7 +164,7 @@ export default function FullscreenFrame({ code, title, postId, photo, onNeedLogi
       window.clearTimeout(timer);
       window.removeEventListener('message', receive);
     };
-  }, [src, diagnose, onPreviewProblem, frameKey, retry]);
+  }, [src, diagnose, onPreviewProblem, frameKey, retry, code]);
 
   function retryPreview() {
     if (!postId) previewIdCache.get(code)?.delete(photo ?? '');
