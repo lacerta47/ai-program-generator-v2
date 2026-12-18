@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 const fetchMock = vi.hoisted(() => vi.fn());
+const reportMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/client/authedFetch', () => ({ authedFetch: fetchMock }));
+vi.mock('@/lib/client/reportOperation', () => ({ reportOperation: reportMock }));
 import { requestGenerateStream } from './generate';
 
 const code = { html: '<main>test</main>', css: '', javascript: '' };
@@ -10,6 +12,7 @@ const success = () => new Response(JSON.stringify({ type: 'done', code }) + '\n'
 
 beforeEach(() => {
   fetchMock.mockReset();
+  reportMock.mockReset();
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-10-31T00:00:00Z'));
   vi.spyOn(Math, 'random').mockReturnValue(0.5);
@@ -29,6 +32,7 @@ test.each(['generate', 'modify'] as const)('%s 혼잡 뒤 동일한 텍스트·�
   expect(fetchMock.mock.calls[1][1].body).toBe(fetchMock.mock.calls[0][1].body);
   expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ prompt: '내 계획', mode, variant: 'survey', programType: 'quiz' });
   expect(onWaiting).toHaveBeenLastCalledWith(false);
+  expect(reportMock).toHaveBeenCalledExactlyOnceWith({ type: 'wait', outcome: 'admitted', retries: 1, ms: 3500 });
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -99,6 +103,7 @@ test('대기 취소는 타이머를 제거하고 추가 요청을 막는다', as
   await rejected;
   await vi.advanceTimersByTimeAsync(120_000);
   expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(reportMock).toHaveBeenCalledExactlyOnceWith({ type: 'wait', outcome: 'cancelled', retries: 0, ms: 0 });
   expect(onWaiting).toHaveBeenLastCalledWith(false);
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -137,6 +142,7 @@ test('서버의 대기 지시가 남은 2분을 넘으면 조기 재호출하지
   fetchMock.mockResolvedValue(busy('180'));
   await expect(requestGenerateStream('계획', 'generate')).rejects.toThrow('잠깐 쉬었다가');
   expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(reportMock).toHaveBeenCalledExactlyOnceWith({ type: 'wait', outcome: 'timeout', retries: 0, ms: 0 });
   expect(vi.getTimerCount()).toBe(0);
 });
 

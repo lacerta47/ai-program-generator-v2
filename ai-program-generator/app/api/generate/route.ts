@@ -15,9 +15,11 @@ import { readEffectiveTotalLimit, ROLE_DAILY_LIMIT } from '@/lib/admin/usageConf
 import { reserveMemberQuota, refundMemberQuota } from '@/lib/server/memberQuota';
 import { reserveStudentQuota, refundStudentQuota } from '@/lib/server/studentQuota';
 import { allowGenerate, allowGenerateAdmission } from '@/lib/server/genRate';
-import { UserFacingError, GateError, GenerationBusyError } from '@/lib/ai/errors';
+import { UserFacingError, GateError, GenerationBusyError, ProviderHttpError } from '@/lib/ai/errors';
 import { GENERATION_PHOTO_INPUT_ENABLED } from '@/lib/ai/generationPrivacy';
 import { recordGateFail } from '@/lib/server/gateStats';
+import { costFields, recordOperation, sampleGenerationSlots } from '@/lib/server/operationCounters';
+import { generationTimeBounds } from '@/lib/operationsMetrics';
 
 // AI 호출은 반드시 서버에서만 실행한다(키 노출 방지).
 export const runtime = 'nodejs';
@@ -27,27 +29,55 @@ function isMode(v: unknown): v is GenerateMode {
 }
 
 /** 공급사 호출 전에 확실히 거절된 입장만 클라이언트가 자동 재시도할 수 있다. */
-function busyResponse() {
+async function busyResponse(day: string, reason: 'slots' | 'quotaConflict') {
+  await recordOperation(day, { genBusy: { [reason]: FieldValue.increment(1) } });
   return NextResponse.json({ error: new GenerationBusyError().message, code: 'generation_busy', retryable: true }, {
     status: 503, headers: { 'Retry-After': String(3 + Math.floor(Math.random() * 5)), 'Cache-Control': 'no-store' },
   });
 }
 
-/** 생성 성공 1건의 토큰 사용량을 stats/{day}에 누적(비용 실측용). fire-and-forget — 실패해도 응답 무영향. */
-function recordTokenUsage(day: string, usage?: TokenUsage): void {
-  if (!usage) return;
-  adminDb
-    .doc(`stats/${day}`)
-    .set(
-      {
-        genCount: FieldValue.increment(1),
-        tokensIn: FieldValue.increment(usage.input),
-        tokensOut: FieldValue.increment(usage.output),
-        tokensThinking: FieldValue.increment(usage.thinking),
-      },
-      { merge: true },
-    )
-    .catch(() => {});
+/** 완료 건과 사용량은 한 번에 누적한다. 토큰 미반환도 완료 건으로 센다. */
+function recordCompletion(
+  day: string,
+  flow: 'create' | 'survey' | 'modify',
+  role: 'student' | 'teacher' | 'admin' | 'member',
+  surveyType: string | undefined,
+  durationMs: number,
+  costKrw: number | undefined,
+  usage?: TokenUsage,
+) {
+  const inc = FieldValue.increment;
+  // 공급사에서 생략한 토큰 필드를 0으로 정규화한 응답도 평균에서 뺀다.
+  const measured = usage && [usage.input, usage.output, usage.thinking].every(Number.isSafeInteger)
+    && usage.input > 0 && usage.output > 0 && usage.thinking >= 0;
+  const band = generationTimeBounds.find(seconds => durationMs <= seconds * 1000) ?? 'over';
+  return recordOperation(day, {
+    genCount: inc(1),
+    genResult: { success: inc(1) },
+    genDurationMs: inc(durationMs),
+    genDurationBands: { [band]: inc(1) },
+    ...costFields(costKrw, true),
+    genByFlow: { [flow]: inc(1) },
+    genByRole: { [role]: inc(1) },
+    ...(flow === 'survey' && surveyType ? { surveyByType: { [surveyType]: inc(1) } } : {}),
+    ...(measured ? {
+      tokensIn: inc(usage.input),
+      tokensOut: inc(usage.output),
+      tokensThinking: inc(usage.thinking),
+      tokensByFlow: { [flow]: inc(usage.input + usage.output + usage.thinking) },
+    } : { usageMissing: inc(1) }),
+  });
+}
+
+function failureReason(error: unknown, signal: AbortSignal) {
+  if (signal.aborted) return 'connection';
+  if (error instanceof GateError) return 'validation';
+  if (error instanceof ProviderHttpError) {
+    if (error.status === 429) return 'providerLimit';
+    return error.status >= 500 ? 'providerServer' : 'providerRequest';
+  }
+  if (error instanceof UserFacingError) return 'invalidOutput';
+  return 'other';
 }
 
 export async function POST(req: NextRequest) {
@@ -158,13 +188,14 @@ export async function POST(req: NextRequest) {
   }
 
   // Shared admission precedes quota reservation. No busy request consumes quota.
+  const day = todayKeyKST();
   const upstream = new AbortController();
   let generation: Awaited<ReturnType<typeof prepareUserGeneration>>;
   try {
     generation = await prepareUserGeneration(randomUUID(), AbortSignal.any([req.signal, upstream.signal]));
   } catch (e) {
     if (e instanceof GenerationBusyError) {
-      return busyResponse();
+      return busyResponse(day, 'slots');
     }
     const failure = e as { name?: string; code?: string | number } | null;
     console.error('[/api/generate] 입장 실패:', { name: failure?.name, code: failure?.code });
@@ -177,12 +208,11 @@ export async function POST(req: NextRequest) {
     // 3) 한도 선점 (트랜잭션). 생성이 실패하면 4)에서 환불한다.
     // 사진 생성은 멀티모달이라 비용이 더 들어 2칸을 차감한다(일반 생성은 1칸).
     const cost = parsedPhoto ? 2 : 1;
-    const day = todayKeyKST();
     const usageRef = adminDb.collection('usage').doc(`${uid}_${day}`);
     if (isStudent) {
       const r = await reserveStudentQuota(uid, cost, day); // day를 고정 전달 → 환불도 같은 날 문서(L8)
       if (!r.ok) {
-        if (r.reason === 'busy') return busyResponse();
+        if (r.reason === 'busy') return busyResponse(day, 'quotaConflict');
         const msg =
           r.reason === 'pool'
             ? '선생님이 정한 우리 반 한도를 다 썼어요.'
@@ -279,12 +309,26 @@ export async function POST(req: NextRequest) {
     }
 
     const encoder = new TextEncoder();
+    let costKrw: number | undefined;
+    let resultRecorded = false;
+    let resultWrite: Promise<void> | undefined;
+    const recordInterrupted = (cancelled: boolean, error?: unknown) => {
+      if (resultRecorded) return;
+      resultRecorded = true;
+      resultWrite = recordOperation(day, {
+        genResult: { [cancelled ? 'cancelled' : 'failed']: FieldValue.increment(1) },
+        ...costFields(costKrw, false),
+        ...(!cancelled ? { genFailureBy: { [failureReason(error, generation.signal)]: FieldValue.increment(1) } } : {}),
+      });
+    };
     // [의도된 trade-off — 리뷰 오해 방지] 실패뿐 아니라 '취소(abort)'에도 환불한다: 네트워크 끊김 등으로
     // 결과를 못 받은 정당 사용자가 한도를 까이지 않게 하려는 것. 부분 스트리밍분만 받고 고의로 abort하는
     // 어뷰징이 이론상 가능하나, 시작 횟수 제한으로 생성 API 남용을 제한하므로
     // 수용한 것. 완료(done)를 전송한 뒤에는 성공으로 확정하며 이후 취소로 환불하지 않는다.
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
+        const started = performance.now();
+        const slotSample = sampleGenerationSlots(day);
         const send = (obj: unknown) =>
           controller.enqueue(encoder.encode(JSON.stringify(obj) + '\n'));
         try {
@@ -294,23 +338,32 @@ export async function POST(req: NextRequest) {
             mode,
             photo: parsedPhoto,
             tier: 'paid',
+            onCostKrw: (amount) => { costKrw = amount; },
           }, generation.signal)) {
             generation.signal.throwIfAborted();
             if (chunk.type === 'done') {
-              recordTokenUsage(day, chunk.usage); // 토큰 사용량 집계(비용 실측)
+              if (completed) continue;
               // usage는 서버 집계 전용(미전송), meta(교육)는 클라가 게시물에 저장하도록 전달.
               send({ type: 'done', code: chunk.code, meta: chunk.meta });
               completed = true;
+              resultRecorded = true;
+              const flow = mode === 'modify' ? 'modify' : promptVariant === 'survey' ? 'survey' : 'create';
+              const role = isStudent ? 'student' : isAdmin ? 'admin' : isTeacher ? 'teacher' : 'member';
+              const durationMs = Math.round(performance.now() - started);
+              resultWrite = recordCompletion(day, flow, role, exemplarType, durationMs, costKrw, chunk.usage);
             } else {
               send(chunk);
             }
           }
+          if (!completed) throw new Error('Generation stream ended without a result');
+          await resultWrite;
           controller.close();
         } catch (e) {
           const aborted =
             req.signal.aborted || upstream.signal.aborted;
+          recordInterrupted(aborted, e);
           await refundOnce();
-          if (e instanceof GateError) recordGateFail(day, e.reason, 'user'); // 게이트 탈락 집계(일일 리포트)
+          if (!aborted && !completed && e instanceof GateError) recordGateFail(day, e.reason, 'user');
           if (!aborted && !completed) {
             console.error('[/api/generate] 스트리밍 실패:', e);
             try {
@@ -321,17 +374,19 @@ export async function POST(req: NextRequest) {
               send({ type: 'error', error: msg });
             } catch {}
           }
+          await resultWrite;
           try {
             controller.close();
           } catch {}
         } finally {
-          await generation.release();
+          await Promise.all([generation.release(), resultWrite, slotSample]);
         }
       },
       async cancel() {
         upstream.abort();
+        recordInterrupted(true);
         // 클라이언트 연결 끊김(취소) — 한도 환불
-        await refundOnce();
+        await Promise.all([refundOnce(), resultWrite]);
       },
     });
     streamOwnsLease = true;

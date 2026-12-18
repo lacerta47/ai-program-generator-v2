@@ -4,6 +4,7 @@
 
 | 작업 | 담당 | 브랜치 | 상태 | 다음 행동·막힘 | Issue / PR |
 |---|---|---|---|---|---|
+| 일일 통계 메일 세분화 | Codex | codex/lun-daily-mail | 1차 운영 지표 로컬 적용, 미배포 | [메일 예시](../lib/server/__snapshots__/daily-mail.ko.txt) 확인 | [#215](https://github.com/lacerta47/ai-program-generator-v2/issues/215) |
 | 퀴즈·룰렛 선택 충돌과 실행 검사 | Codex → Claude 리뷰 | codex/easy-quiz-roulette | 재검증 7/10, 남은 3건 수정 후 3/3 | [전후 판정](quiz-roulette-retest-20261122.md). PR에서 검토 | [#192](https://github.com/lacerta47/ai-program-generator-v2/issues/192) |
 | 미로·수족관 선택 반영과 실행 검사 | Codex → Claude 검토 | codex/easy-maze-aquarium | 미로 완주·재시작 5/5, 수족관 새 원본 모바일 6/6 | [전후 결과와 재점검](maze-aquarium-retest-20261122.md). PR 검토 | [#194](https://github.com/lacerta47/ai-program-generator-v2/issues/194) |
 | 브리지 모델·응답 증거·공통 지침 | Codex·Claude | main | #184·#186 반영 | 일반·높은 영향 호출 설정과 검토 SHA별 작업 트리는 활성화. Codex의 실제 응답 모델은 CLI 미제공 | [#184](https://github.com/lacerta47/ai-program-generator-v2/pull/184) · [#186](https://github.com/lacerta47/ai-program-generator-v2/pull/186) |

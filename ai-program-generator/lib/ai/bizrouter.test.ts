@@ -16,7 +16,7 @@ function stream(text: string): Response {
 function response(content = output, reason = 'stop', done = true): Response {
   return stream(line({ choices: [{ delta: { content }, finish_reason: null }] }) +
     line({ choices: [{ delta: {}, finish_reason: reason }] }) +
-    line({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 20, thinking_tokens: 5 } }) +
+    line({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 20, thinking_tokens: 5, cost: 12.3456 } }) +
     (done ? 'data: [DONE]\r\n\r\n' : ''));
 }
 async function collect(provider: BizRouterProvider, value = input) {
@@ -93,7 +93,9 @@ describe('BizRouter provider', () => {
 
   it('rejects invalid code through the existing generation gate', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(JSON.stringify({ html: '<main>ok</main>', css: '', javascript: 'const = ;' }))));
-    await expect(collect(new BizRouterProvider())).rejects.toBeInstanceOf(GateError);
+    const onCostKrw = vi.fn();
+    await expect(collect(new BizRouterProvider(), { ...input, onCostKrw })).rejects.toBeInstanceOf(GateError);
+    expect(onCostKrw).toHaveBeenCalledExactlyOnceWith(12.3456);
   });
 
   it('fails without configuration and never calls the network', async () => {

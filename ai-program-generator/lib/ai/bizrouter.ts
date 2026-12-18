@@ -1,6 +1,6 @@
 import type { AIProvider, GeneratedCode, GenerateInput, GenerationChunk, TokenUsage } from './types';
 import { parsePartialCode } from './partialJson';
-import { GateError, UserFacingError } from './errors';
+import { GateError, ProviderHttpError, UserFacingError } from './errors';
 import { gateReasonKey, validateGeneratedCode } from './validateCode';
 
 const ENDPOINT = 'https://api.bizrouter.ai/v1/chat/completions';
@@ -97,7 +97,7 @@ export class BizRouterProvider implements AIProvider {
         response_format: { type: 'json_schema', json_schema: { name: 'lun_program', strict: true, schema } },
       }),
     });
-    if (!response.ok) throw new Error(`BizRouter HTTP ${response.status}`);
+    if (!response.ok) throw new ProviderHttpError(response.status);
     const routedModel = response.headers.get('x-bizrouter-routed-model');
     if (this.modelOverride && routedModel && routedModel !== model) {
       await response.body?.cancel().catch(() => {});
@@ -112,7 +112,11 @@ export class BizRouterProvider implements AIProvider {
     let finishReason: unknown;
     for await (const data of events(response.body)) {
       if (data === '[DONE]') { completed = true; break; }
-      const chunk = JSON.parse(data) as { error?: unknown; choices?: Array<{ delta?: { content?: unknown }; finish_reason?: unknown }>; usage?: { prompt_tokens?: number; completion_tokens?: number; thinking_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } } };
+      const chunk = JSON.parse(data) as { error?: unknown; choices?: Array<{ delta?: { content?: unknown }; finish_reason?: unknown }>; usage?: { prompt_tokens?: number; completion_tokens?: number; thinking_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number }; cost?: unknown } };
+      const cost = chunk.usage?.cost;
+      if (typeof cost === 'number' && cost >= 0 && Number.isSafeInteger(Math.round(cost * 1_000_000))) {
+        input.onCostKrw?.(cost);
+      }
       if (chunk.error) throw new Error('BizRouter 스트림 오류');
       const choice = chunk.choices?.[0];
       if (choice?.finish_reason != null) finishReason = choice.finish_reason;

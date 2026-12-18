@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
-import { allUserCreationMs, countByCreatedAt } from '@/lib/server/operationsCounts';
-import { lastDayKeysKST } from '@/lib/usageDay';
+import { allUserCreationMs, countByCreatedAt, monthReportedCost } from '@/lib/server/operationsCounts';
+import { dailyActivity } from '@/lib/server/dailyActivity';
+import { lastDayKeysKST, todayKeyKST } from '@/lib/usageDay';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,8 +30,10 @@ async function reportEmail(): Promise<Email | null> {
 
 async function dailyEmail(date: string, start: number): Promise<Email> {
   const end = start + DAY_MS;
-  const [stats, signups, posts, newReports, pending] = await Promise.all([
+  const [stats, previous, monthCost, signups, posts, newReports, pending] = await Promise.all([
     adminDb.doc(`stats/${date}`).get(),
+    adminDb.doc(`stats/${todayKeyKST(start - DAY_MS)}`).get().catch(() => null),
+    monthReportedCost(date).catch(() => null),
     allUserCreationMs().catch(() => {
       console.warn('[operations-email] signup count unavailable');
       return null;
@@ -44,16 +47,19 @@ async function dailyEmail(date: string, start: number): Promise<Email> {
     key: `lun-daily/${date}`,
     subject: `[LUN] ${date} 운영 통계`,
     text: [
-      `${date} 한국시간 기준`,
+      `${date} 00~24시 (한국시간)`,
       '',
-      `방문 집계 ${stats.get('visits') ?? 0}회 (브라우저 기준)`,
+      ...dailyActivity(stats, previous, monthCost),
+      '가입·게시·신고',
       signups === null
         ? '가입 집계 확인 불가'
         : `가입 ${signups.filter((ms) => ms >= start && ms < end).length}건 (현재 남아 있는 계정 기준)`,
-      `생성 완료 ${stats.get('genCount') ?? 0}건`,
       `게시 ${posts}건 (현재 남아 있는 작품 기준)`,
       `당일 접수분 중 미처리 신고 ${newReports}건`,
       `현재 전체 미처리 신고 ${pending.data().count}건`,
+      '',
+      '생성은 요청일 기준이며 고치기를 포함합니다. 토큰은 완료 응답에 기록된 수치로 실제 청구량과 다를 수 있습니다.',
+      '세부 기록이 없는 수치는 미분류로 표시합니다.',
       '',
       `신고 확인\n${REPORTS_URL}`,
     ].join('\n'),

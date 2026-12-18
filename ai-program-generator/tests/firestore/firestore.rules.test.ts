@@ -421,6 +421,14 @@ describe('Firestore 권한 규칙', () => {
       }
     });
 
+    test('일일 통계는 모든 클라이언트의 읽기와 쓰기를 거부한다', async () => {
+      for (const context of [anonymous(), verifiedUser(), studentA(), teacherA(), admin()]) {
+        const stats = doc(db(context), 'stats/2026-12-18');
+        await assertFails(getDoc(stats));
+        await assertFails(setDoc(stats, { genByFlow: { create: 1 }, visitsByHour: { 9: 1 } }, { merge: true }));
+      }
+    });
+
     test('usage와 exemplars는 관리자도 클라이언트에서 접근할 수 없다', async () => {
       await assertFails(getDoc(doc(db(admin()), 'usage/admin_2026-09-30')));
       await assertFails(setDoc(doc(db(admin()), 'usage/admin_2026-09-30'), { count: 1 }));
